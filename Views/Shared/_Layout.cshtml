@@ -1,0 +1,87 @@
+@inject InventoryManager.Data.AppDbContext Db
+@inject InventoryManager.Services.SettingsService SettingsSvc
+@inject InventoryManager.Services.GeminiClient Gemini
+@{
+    var alertCount = 0;
+    var isAdmin = User.IsInRole("Admin");
+    if (isAdmin)
+    {
+        alertCount = StockStatus.AlertCount(await Db.Inventory.ToListAsync(), SettingsSvc.Get().LowStockMultiplier);
+    }
+    var path = Context.Request.Path.Value ?? "/";
+    bool Active(string url) =>
+        url == "/Inventory"
+            ? (path == "/" || path.StartsWith("/Inventory", StringComparison.OrdinalIgnoreCase))
+            : path.StartsWith(url, StringComparison.OrdinalIgnoreCase);
+    var tabs = new[]
+    {
+        (Label: "Inventory", Url: "/Inventory", Icon: "box"),
+        (Label: "Distribution", Url: "/Distribution", Icon: "send"),
+        (Label: "Import / Export", Url: "/ImportExport", Icon: "scan"),
+        (Label: "Suppliers", Url: "/Suppliers", Icon: "truck"),
+        (Label: "Purchase Orders", Url: "/PurchaseOrders", Icon: "clipboard"),
+        (Label: "Analytics", Url: "/Analytics", Icon: "trending"),
+        (Label: "Alerts", Url: "/Alerts", Icon: "bell"),
+    };
+    // Warehouse staff can only access certain pages
+    var visibleTabs = tabs.Where(t => isAdmin || t.Url is "/Inventory" or "/Distribution" or "/ImportExport").ToList();
+}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>@ViewData["Title"] - Inventory Manager</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+</head>
+<body>
+<header class="topbar">
+    <div class="container topbar-inner">
+        <a class="brand" href="/Inventory">
+            <span class="brand-mark">@Icons.Get("box")</span>
+            <span><strong>Inventory Manager</strong><small>with AI features</small></span>
+        </a>
+        <div class="topbar-actions">
+            @if (isAdmin)
+            {
+                <button type="button" id="chatOpen" class="pill pill-chat" aria-expanded="false" aria-controls="chatPanel" @(Gemini.IsConfigured ? "" : "disabled")
+                        title="@(Gemini.IsConfigured ? "Ask questions about your data" : "Add your Gemini API key to appsettings.json to use AI Chat")">
+                    @Icons.Get("chat") <span class="pill-label">AI Chat</span>
+                </button>
+                <a href="/Settings" class="icon-btn @(Active("/Settings") ? "is-active" : "")" title="Settings">@Icons.Get("gear")</a>
+            }
+            else
+            {
+                <span class="role-chip">@Icons.Get("user") @(User.Identity?.Name) · Warehouse staff</span>
+            }
+            <form method="post" asp-controller="Account" asp-action="Logout" class="inline">
+                <button type="submit" class="link-btn" title="Signed in as @(User.Identity?.Name)">Sign out</button>
+            </form>
+        </div>
+    </div>
+    <nav class="container tabs" aria-label="Main">
+        @foreach (var t in visibleTabs)
+        {
+            <a href="@t.Url" class="tab @(Active(t.Url) ? "is-active" : "")">
+                @Icons.Get(t.Icon) @t.Label
+                @if (t.Label == "Alerts" && alertCount > 0)
+                {
+                    <span class="badge">@alertCount</span>
+                }
+            </a>
+        }
+    </nav>
+</header>
+<main class="container page">
+    @RenderBody()
+</main>
+@if (isAdmin)
+{
+    <partial name="_ChatPanel" />
+    <script src="~/js/chat.js" asp-append-version="true" defer></script>
+}
+@await RenderSectionAsync("Scripts", required: false)
+</body>
+</html>

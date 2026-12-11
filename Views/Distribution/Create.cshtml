@@ -1,0 +1,69 @@
+@{
+    ViewData["Title"] = "New distribution";
+    var items = (List<InventoryItem>)ViewBag.Items;
+    var rows = (List<LineInput>)ViewBag.Rows;
+    var source = ViewBag.Source as string ?? "";
+    async Task Row(LineInput r)
+    {
+        <div class="line-row">
+            <select name="itemIds" aria-label="Item">
+                <option value="0">Choose an item</option>
+                @foreach (var i in items)
+                {
+                    <option value="@i.ItemsId" selected="@(r.ItemId == i.ItemsId)">@i.Name (@i.Sku) - @i.Quantity in stock</option>
+                }
+            </select>
+            <input type="number" name="quantities" min="1" value="@(r.Quantity > 0 ? r.Quantity.ToString() : "")" aria-label="Quantity" placeholder="Qty" />
+            <button type="button" class="act act-delete remove-row" title="Remove item">@Icons.Get("x")</button>
+        </div>
+    }
+}
+<div class="page-head">
+    <div>
+        <h1>New distribution</h1>
+        <p class="muted">Create a new distribution arrangement for inventory items.</p>
+    </div>
+</div>
+
+<form method="post" class="card form-card" novalidate>
+    @Html.AntiForgeryToken()
+    <div asp-validation-summary="All" class="form-error"></div>
+
+    <div class="field">
+        <label>Shipping from</label>
+        <div class="readonly">@(string.IsNullOrWhiteSpace(source) ? "Not set. Add a source address in Settings > Location." : source)</div>
+    </div>
+
+    <div class="field">
+        <label for="destination">Delivery address</label>
+        <input id="destination" name="destination" value="@ViewBag.Destination" autofocus />
+    </div>
+
+    <div class="field">
+        <label>Items</label>
+        <div id="rows">
+            @foreach (var r in rows) { await Row(r); }
+        </div>
+        <div><button type="button" id="addRow" class="btn btn-ghost">@Icons.Get("plus") Add another item</button></div>
+    </div>
+
+    <div class="form-actions">
+        <a class="btn btn-ghost" asp-action="Index">Cancel</a>
+        <button type="submit" class="btn btn-primary">Create distribution</button>
+    </div>
+</form>
+
+<template id="rowTpl">@{ await Row(new LineInput { Quantity = 0 }); }</template>
+
+@section Scripts {
+<script>
+    const rowsEl = document.getElementById('rows');
+    document.getElementById('addRow').addEventListener('click', function () {
+        rowsEl.appendChild(document.getElementById('rowTpl').content.cloneNode(true));
+    });
+    rowsEl.addEventListener('click', function (e) {
+        const btn = e.target.closest('.remove-row');
+        if (btn && rowsEl.querySelectorAll('.line-row').length > 1) btn.closest('.line-row').remove();
+    });
+</script>
+}

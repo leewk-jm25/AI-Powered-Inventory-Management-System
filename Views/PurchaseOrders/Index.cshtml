@@ -1,0 +1,211 @@
+@model PurchaseOrderVm
+@{
+    ViewData["Title"] = "Purchase Orders";
+    var cur = Model.Currency;
+    var isEdit = Model.IsEditing;
+    var inv = System.Globalization.CultureInfo.InvariantCulture;
+    var autoDownload = TempData["AutoDownload"] as string;
+}
+<div class="page-head">
+    <div>
+        <h1>@(isEdit ? "Edit Purchase Order" : "Purchase Orders")</h1>
+        <p class="muted">@(isEdit ? $"Editing {Model.Editing!.PoNumber}. Select products to generate a purchase order" : "Select supplier and products to generate a purchase order")</p>
+    </div>
+    @if (isEdit)
+    {
+        <a class="btn btn-ghost" href="/PurchaseOrders">Cancel</a>
+    }
+</div>
+
+<partial name="_Notices" />
+
+@if (Model.Supplier == null)
+{
+    <div class="card empty-card"><p>Add a supplier first. <a asp-controller="Suppliers" asp-action="Create">Add supplier</a></p></div>
+}
+else
+{
+<form method="post" action="@Url.Action(isEdit ? "Update" : "Create", new { id = Model.Editing?.Id })" asp-antiforgery="true" class="po-layout" id="poForm">
+    @if (!isEdit) { <input type="hidden" name="supplierId" value="@Model.Supplier.SupplierId" /> }
+
+    <div class="card po-products">
+        <h2>1. @(isEdit ? "Products" : "Select products")</h2>
+        <div class="po-filters">
+            <div class="field">
+                <label for="supplierSelect">Supplier</label>
+                <select id="supplierSelect" @(isEdit ? "disabled" : "") onchange="location.href='/PurchaseOrders?supplierId=' + this.value">
+                    @foreach (var s in Model.Suppliers)
+                    {
+                        <option value="@s.SupplierId" selected="@(s.SupplierId == Model.Supplier.SupplierId)">@s.Name</option>
+                    }
+                    @if (isEdit && Model.Suppliers.All(s => s.SupplierId != Model.Supplier.SupplierId))
+                    {
+                        <option selected>@Model.Supplier.Name</option>
+                    }
+                </select>
+            </div>
+            <div class="field">
+                <label for="productSearch">Search products</label>
+                <div class="search">
+                    @Icons.Get("search")
+                        <input id="productSearch" type="search" placeholder="Search name, SKU, barcode..." />
+                </div>
+            </div>
+            <div class="po-count" id="poCount">0 selected · @Model.Rows.Count available</div>
+        </div>
+
+        @if (Model.Rows.Count == 0)
+        {
+            <p class="empty-note">This supplier has no inventory items yet. Assign items to them from the Inventory page.</p>
+        }
+        <div class="po-list">
+        @foreach (var r in Model.Rows)
+        {
+            var searchKey = (r.Name + " " + r.Sku).ToLowerInvariant();
+            var info = r.Orphan
+                ? $"{r.Sku} · no longer listed for this supplier · {Money.Format(r.UnitPrice, cur)} / unit"
+                : $"{r.Sku} · {r.Category} · {r.Stock} currently in stock{(r.BelowMin ? " (below minimum)" : "")} · {Money.Format(r.UnitPrice, cur)} / unit";
+            <div class="po-row" data-name="@searchKey">
+                <input type="checkbox" name="itemIds" value="@r.ItemId" class="po-check" checked="@r.Selected"
+                       data-price="@r.UnitPrice.ToString(inv)" aria-label="Select @r.Name" />
+                <div class="po-info">
+                    <strong>@r.Name</strong>
+                    <span class="tiny">@info</span>
+                </div>
+                <input type="number" name="qty_@r.ItemId" min="1" value="@r.Quantity" class="po-qty" aria-label="Quantity for @r.Name" />
+            </div>
+        }
+        </div>
+    </div>
+
+    <div class="po-side">
+        <div class="card po-details">
+            <h2>2. Order details</h2>
+            <div class="field">
+                <label for="poNumber">PO number</label>
+                <input id="poNumber" name="poNumber" value="@Model.PoNumber" />
+            </div>
+            <div class="field">
+                <label for="expectedDelivery">Expected delivery</label>
+                <input id="expectedDelivery" name="expectedDelivery" type="date" value="@Model.Expected.ToString("yyyy-MM-dd")" />
+                <small class="hint">@(isEdit ? "Change it if the delivery date moves." : $"Based on {Model.Supplier.LeadTime} day lead time.")</small>
+            </div>
+        </div>
+        <div class="card po-summary">
+            <h2>@Icons.Get("cart") Order summary</h2>
+            <div class="po-total"><span>Estimated total</span><strong id="poTotal">@Money.Format(0, cur)</strong></div>
+            <button type="submit" id="poBtn" class="btn btn-primary btn-block" disabled>
+                @Icons.Get(isEdit ? "check" : "download") @(isEdit ? "Save changes" : "Create Purchase Order")
+            </button>
+            <p class="hint center" id="poHint">Select at least one product.</p>
+        </div>
+    </div>
+</form>
+}
+
+@if (!isEdit)
+{
+    <div class="card table-card spaced po-history">
+        <div class="card-head">
+            <h2>@Icons.Get("history") Purchase Orders History</h2>
+            <span class="muted-inline">@Model.History.Count @(Model.History.Count == 1 ? "order" : "orders")</span>
+        </div>
+        @if (Model.History.Count == 0)
+        {
+            <p class="empty-note">Purchase orders will appear here.</p>
+        }
+        else
+        {
+            <div class="table-scroll">
+                <table class="table">
+                    <thead><tr><th>Order</th><th>Supplier</th><th>Products</th><th>Total</th><th>Delivery</th><th>Actions</th></tr></thead>
+                    <tbody>
+                    @foreach (var po in Model.History)
+                    {
+                        <tr>
+                            <td>
+                                <strong>@po.PoNumber</strong>
+                                <div class="tiny">Created @po.CreatedAt.ToString("MMM d, yyyy HH:mm")</div>
+                                @if (po.UpdatedAt > po.CreatedAt.AddMinutes(1))
+                                {
+                                    <div class="tiny">Edited @po.UpdatedAt.ToString("MMM d, yyyy HH:mm")</div>
+                                }
+                            </td>
+                            <td>@po.SupplierName</td>
+                            <td>
+                                @foreach (var l in po.Lines.Take(3))
+                                {
+                                    <div class="mv-line">@l.Name <span class="tiny">@l.Sku</span> <span class="mv-qty">× @l.Quantity</span></div>
+                                }
+                                @if (po.Lines.Count > 3)
+                                {
+                                    <details class="mv-more">
+                                        <summary>+@(po.Lines.Count - 3) more</summary>
+                                        @foreach (var l in po.Lines.Skip(3))
+                                        {
+                                            <div class="mv-line">@l.Name <span class="tiny">@l.Sku</span> <span class="mv-qty">× @l.Quantity</span></div>
+                                        }
+                                    </details>
+                                }
+                            </td>
+                            <td><strong>@Money.Format(po.Total, po.Currency)</strong><div class="tiny">@po.Units @(po.Units == 1 ? "unit" : "units")</div></td>
+                            <td>@(po.ExpectedDelivery.HasValue ? po.ExpectedDelivery.Value.ToString("MMM d, yyyy") : "-")</td>
+                            <td>
+                                <div class="row-actions">
+                                    <a class="act act-import" href="/PurchaseOrders/Download/@po.Id" title="Download PDF" aria-label="Download @po.PoNumber">@Icons.Get("download")</a>
+                                    <a class="act act-edit" href="/PurchaseOrders/Edit/@po.Id" title="Edit" aria-label="Edit @po.PoNumber">@Icons.Get("edit")</a>
+                                    <form method="post" asp-action="Delete" asp-route-id="@po.Id" class="inline" data-name="@po.PoNumber"
+                                          onsubmit="return confirm('Delete purchase order ' + this.dataset.name + '? This cannot be undone.');">
+                                        <button type="submit" class="act act-delete" title="Delete" aria-label="Delete @po.PoNumber">@Icons.Get("trash")</button>
+                                    </form>
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+}
+
+@section Scripts {
+<script>
+    const symbol = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Money.Format(0, cur).Replace("0.00", "")));
+    const rows = Array.from(document.querySelectorAll('.po-row'));
+    const btn = document.getElementById('poBtn');
+
+    function recalc() {
+        if (!btn) return;
+        let total = 0, n = 0, bad = false;
+        rows.forEach(function (row) {
+            const c = row.querySelector('.po-check');
+            const q = parseInt(row.querySelector('.po-qty').value, 10) || 0;
+            row.classList.toggle('is-selected', c.checked);
+            if (c.checked) {
+                n++;
+                total += parseFloat(c.dataset.price) * q;
+                if (q < 1) bad = true;
+            }
+        });
+        const fmt = total.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        document.getElementById('poTotal').textContent = symbol + fmt;
+        document.getElementById('poCount').textContent = n + ' selected · ' + rows.length + ' available';
+        btn.disabled = n === 0 || bad;
+        document.getElementById('poHint').style.display = (n === 0 || bad) ? '' : '';
+        document.getElementById('poHint').textContent = n === 0 ? 'Select at least one product.' : 'Purchase order will be downloaded as PDF.';
+    }
+    document.querySelectorAll('.po-check, .po-qty').forEach(function (el) { el.addEventListener('input', recalc); el.addEventListener('change', recalc); });
+    const search = document.getElementById('productSearch');
+    if (search) search.addEventListener('input', function () {
+        const t = search.value.trim().toLowerCase();
+        rows.forEach(function (row) { row.style.display = row.dataset.name.indexOf(t) >= 0 ? '' : 'none'; });
+    });
+    if (rows.length) recalc();
+
+    @if (autoDownload != null)
+    {
+        <text>window.location.href = '/PurchaseOrders/Download/@autoDownload';</text>
+    }
+</script>
+}

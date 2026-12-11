@@ -1,0 +1,81 @@
+@model DistributionIndexVm
+@{
+    ViewData["Title"] = "Distribution";
+    var from = string.IsNullOrWhiteSpace(Model.SourceAddress) ? "Source address not set" : Model.SourceAddress;
+}
+<div class="page-head">
+    <div>
+        <h1>Distribution</h1>
+        <p class="muted">Send items from the warehouse to a destination</p>
+    </div>
+    <a class="btn btn-primary" asp-action="Create">@Icons.Get("plus") New Distribution</a>
+</div>
+
+<partial name="_Notices" />
+
+<div class="stats stats-5">
+    <div class="card stat"><span>Total Distributions</span><strong>@Model.Total</strong></div>
+    <div class="card stat"><span>Pending</span><strong>@Model.Pending</strong></div>
+    <div class="card stat"><span>Completed</span><strong class="text-green">@Model.Completed</strong></div>
+    <div class="card stat"><span>Cancelled</span><strong class="text-red">@Model.Cancelled</strong></div>
+    <div class="card stat"><span>Returned</span><strong class="text-amber">@Model.Returned</strong></div>
+</div>
+
+<form method="get" class="card filters filters-inline">
+    <label for="status">Filter by status:</label>
+    <select id="status" name="status" onchange="this.form.submit()">
+        <option value="">All Status</option>
+        @foreach (var st in new[] { "Pending", "Completed", "Returned", "Cancelled" })
+        {
+            <option value="@st" selected="@(Model.Status == st)">@st</option>
+        }
+    </select>
+</form>
+
+@if (Model.Items.Count == 0)
+{
+    <div class="card empty-card">
+        <p>@(Model.Total == 0 ? "No distributions yet. Create one to send items out." : "No distributions have this status.")</p>
+    </div>
+}
+@foreach (var m in Model.Items)
+{
+    var first = m.Lines.FirstOrDefault()?.Item?.Name ?? "Item";
+    var title = m.Lines.Count > 1 ? $"{first} +{m.Lines.Count - 1} more" : first;
+    var qty = m.Lines.Sum(l => l.Quantity);
+    var tag = m.Status switch { "Completed" => "tag-ok", "Pending" => "tag-low", "Cancelled" => "tag-critical", _ => "tag-info" };
+    var icon = m.Status switch { "Completed" => "circle-check", "Pending" => "clock", "Cancelled" => "x", _ => "undo" };
+    <div class="card dist">
+        <div class="dist-main">
+            <div class="dist-title">
+                <span class="dist-icon dist-@m.Status.ToLowerInvariant()">@Icons.Get(icon)</span>
+                <strong>@title</strong>
+                <span class="tag @tag">@m.Status</span>
+            </div>
+            <div class="dist-meta">
+                <span class="chip">@from</span>
+                <span class="arrow">@Icons.Get("chev")</span>
+                <span class="chip chip-blue">@m.Destination</span>
+                <span class="muted-inline">Quantity: <b>@qty</b></span>
+                <span class="muted-inline">@m.Date.ToString("MMM d, yyyy")</span>
+            </div>
+            @if (m.Lines.Count > 1)
+            {
+                <div class="dist-lines">
+                    @foreach (var l in m.Lines) { <span>@(l.Item?.Name) × @l.Quantity</span> }
+                </div>
+            }
+        </div>
+        <div class="dist-actions">
+            @if (m.Status == "Pending")
+            {
+                <form method="post" asp-action="Complete" asp-route-id="@m.MovementId" class="inline"><button type="submit" class="btn btn-green">Complete</button></form>
+                <form method="post" asp-action="Cancel" asp-route-id="@m.MovementId" class="inline" onsubmit="return confirm('Cancel this distribution?');"><button type="submit" class="btn btn-red">Cancel</button></form>
+            }
+            else if (m.Status == "Completed")
+            {
+                <form method="post" asp-action="Return" asp-route-id="@m.MovementId" class="inline" onsubmit="return confirm('Mark as returned? The items go back into stock.');"><button type="submit" class="btn btn-primary">@Icons.Get("undo") Return</button></form>
+            }
+        </div>
+    </div>
+}

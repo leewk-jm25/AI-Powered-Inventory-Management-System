@@ -1,0 +1,73 @@
+@model InventoryItem
+@{
+    var action = ViewData["Action"] as string ?? "Create";
+    var autoSku = ViewData["AutoSku"] as bool? ?? false;
+    var isEdit = action == "Edit";
+}
+<div class="page-head">
+    <div>
+        <h1>@ViewData["Title"]</h1>
+        <p class="muted">@(isEdit ? "Change the item's details and quantity." : "Enter the item's details and quantity.")</p>
+    </div>
+</div>
+
+<form method="post" action="@Url.Action(action, new { id = isEdit ? Model.ItemsId : (int?)null })" asp-antiforgery="true" class="card form-card" novalidate>
+    <div asp-validation-summary="ModelOnly" class="form-error"></div>
+    @if (isEdit) { <input type="hidden" asp-for="ItemsId" /> }
+
+    <div class="form-grid">
+        <div class="field span-2">
+            <label asp-for="Name">Name</label>
+            <input asp-for="Name" autofocus />
+            <span asp-validation-for="Name" class="field-error"></span>
+        </div>
+
+        <div class="field">
+            <label asp-for="Sku">SKU</label>
+            <input asp-for="Sku" placeholder="@(autoSku ? "Leave blank to generate" : "")" />
+            <span asp-validation-for="Sku" class="field-error"></span>
+        </div>
+        <div class="field">
+            <label asp-for="Barcode">Barcode</label>
+            <input asp-for="Barcode" placeholder="Optional" inputmode="numeric" />
+            <span asp-validation-for="Barcode" class="field-error"></span>
+        </div>
+
+        <div class="field">
+            <label asp-for="CategoryId">Category</label>
+            <select asp-for="CategoryId" asp-items="(SelectList)ViewBag.Categories">
+                <option value="0">Select a category</option>
+            </select>
+            <span asp-validation-for="CategoryId" class="field-error"></span>
+        </div>
+        <div class="field">
+            <label asp-for="SupplierId">Supplier</label>
+            <select asp-for="SupplierId" asp-items="(SelectList)ViewBag.Suppliers">
+                <option value="0">Select a supplier</option>
+            </select>
+            <span asp-validation-for="SupplierId" class="field-error"></span>
+        </div>
+
+        <div class="field">
+            <label asp-for="Quantity">Quantity in stock</label>
+            <input asp-for="Quantity" type="number" min="0" />
+            <span asp-validation-for="Quantity" class="field-error"></span>
+        </div>
+        <div class="field">
+            <label asp-for="MinQuantity">Minimum quantity</label>
+            <input asp-for="MinQuantity" type="number" min="0" />
+            <span asp-validation-for="MinQuantity" class="field-error"></span>
+        </div>
+
+        <div class="field">
+            <label asp-for="Price">Unit price</label>
+            <input asp-for="Price" type="number" min="0" step="0.01" />
+            <span asp-validation-for="Price" class="field-error"></span>
+        </div>
+    </div>
+
+    <div class="form-actions">
+        <a class="btn btn-ghost" asp-action="Index">Cancel</a>
+        <button type="submit" class="btn btn-primary">@(isEdit ? "Save changes" : "Add item")</button>
+    </div>
+</form>

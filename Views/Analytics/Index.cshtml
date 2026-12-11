@@ -1,0 +1,156 @@
+@model AnalyticsVm
+@{
+    ViewData["Title"] = "Analytics";
+    var cur = Model.Currency;
+    Func<double, string> money = v => Money.Format((decimal)v, cur);
+    var health = new List<(string Label, double Value, string Color)>();
+    health.Add(("In stock", Model.InStockCount, "#16a34a"));
+    health.Add(("Low stock", Model.LowCount, "#ca8a04"));
+    health.Add(("Critical", Model.CriticalCount, "#dc2626"));
+    Func<double, string> units = v => v.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
+}
+<div class="page-head">
+    <div>
+        <h1>Analytics</h1>
+        <p class="muted">View inventory insights and key summary</p>
+    </div>
+</div>
+
+<div class="card ai-card">
+    <div class="ai-top">
+        <div>
+            <div class="eyebrow">@Icons.Get("sparkle") @(Model.Ai != null ? "AI OVERVIEW" : "OVERVIEW")</div>
+            @if (Model.Ai != null)
+            {
+                <h2 class="ai-headline">@Model.Ai.Headline</h2>
+                <p class="muted">@Model.Ai.Summary</p>
+                <p></p>
+            }
+            else
+            {
+                <h2 class="ai-headline">Inventory is @Model.HealthPercent% healthy, with @Model.AttentionCount @(Model.AttentionCount == 1 ? "item" : "items") needing attention.</h2>
+                <p class="muted">@Model.Summary</p>
+                <p></p>
+            }
+        </div>
+        <div class="ai-mini">
+            <div><span>STOCK HEALTH</span><strong>@Model.HealthPercent%</strong></div>
+            <div><span>PENDING MOVES</span><strong>@Model.PendingMoves</strong></div>
+        </div>
+    </div>
+    <div class="ai-foot">
+        <form method="post" asp-action="GenerateAi" class="inline" id="aiForm">
+            <button type="submit" id="aiBtn" class="btn btn-ghost" @(Model.AiAvailable ? "" : "disabled")
+                    title="@(Model.AiAvailable ? "Ask the AI to analyse your inventory" : "Add your Gemini API key to appsettings.json to use this")">
+                @Icons.Get("sparkle") @(Model.Ai == null ? "Generate AI report" : "Refresh AI report")
+            </button>
+        </form>
+    </div>
+</div>
+
+<partial name="_Notices" />
+
+@if (Model.Ai != null)
+{
+    var ai = Model.Ai;
+    <div class="card ai-report">
+        <div class="ai-report-head">
+            <div>
+                <div class="eyebrow">@Icons.Get("sparkle") AI REPORT</div>
+            </div>
+            @if (!Model.AiFresh)
+            {
+                <span class="tag tag-low">Data has changed since this report, a refresh is recommended.</span>
+            }
+        </div>
+
+        <div class="ai-cols">
+            <div>
+                <h3>Key insights</h3>
+                @if (ai.Insights.Count == 0) { <p class="hint">Nothing to report.</p> }
+                @foreach (var n in ai.Insights) { <div class="note"><strong>@n.Title</strong><p>@n.Detail</p></div> }
+            </div>
+            <div>
+                <h3>Risks</h3>
+                @if (ai.Risks.Count == 0) { <p class="hint">No significant risks found.</p> }
+                @foreach (var n in ai.Risks) { <div class="note note-risk"><strong>@n.Title</strong><p>@n.Detail</p></div> }
+            </div>
+        </div>
+
+        <h3>Restock recommendations</h3>
+        @if (ai.Restock.Count == 0)
+        {
+            <p class="hint">No restocking needed right now.</p>
+        }
+        else
+        {
+            <div class="table-scroll">
+                <table class="table table-compact">
+                    <thead><tr><th>Item</th><th>Supplier</th><th>Order</th><th>Est. cost</th><th>Urgency</th><th>Reason</th><th></th></tr></thead>
+                    <tbody>
+                    @foreach (var r in ai.Restock)
+                    {
+                        var cls = r.Urgency == "now" ? "tag-critical" : r.Urgency == "soon" ? "tag-low" : "tag-info";
+                        <tr>
+                            <td><strong>@r.Item</strong><div class="tiny">@r.Sku</div></td>
+                            <td>@r.SupplierName</td>
+                            <td>@r.SuggestedQuantity</td>
+                            <td>@Money.Format(r.EstimatedCost, Model.Currency)</td>
+                            <td><span class="tag @cls">@r.Urgency</span></td>
+                            <td class="why">@r.Reason</td>
+                            <td><a href="/PurchaseOrders?supplierId=@r.SupplierId">Create PO</a></td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+        }
+
+        @if (ai.Anomalies.Count > 0)
+        {
+            <h3>Unusual activity</h3>
+            @foreach (var n in ai.Anomalies) { <div class="note note-risk"><strong>@n.Title</strong><p>@n.Detail</p></div> }
+        }
+    </div>
+}
+
+<div class="stats">
+    <div class="card stat"><span>Total Value</span><strong>@Money.Format(Model.TotalValue, cur)</strong><small class="text-green">Inventory worth</small></div>
+    <div class="card stat"><span>Total Items</span><strong>@Model.TotalUnits.ToString("N0")</strong><small>Units in stock</small></div>
+    <div class="card stat"><span>Products</span><strong>@Model.UniqueProducts</strong><small>SKUs tracked</small></div>
+    <div class="card stat"><span>Alerts</span><strong>@Model.AttentionCount</strong><small class="text-amber">Items need attention</small></div>
+</div>
+
+<div class="chart-grid">
+    <div class="card chart-card">
+        <h3>Units in stock by category</h3>
+        @Html.Raw(Charts.HBars(Model.UnitsByCategory, "#1a5cff", units))
+    </div>
+    <div class="card chart-card">
+        <h3>Inventory value by category</h3>
+        @Html.Raw(Charts.HBars(Model.ValueByCategory, "#7c3aed", money))
+    </div>
+    <div class="card chart-card">
+        <h3>Stock health</h3>
+        @Html.Raw(Charts.Donut(health))
+    </div>
+    <div class="card chart-card">
+        <h3>Top 5 products by value</h3>
+        @Html.Raw(Charts.HBars(Model.TopByValue, "#0ea5e9", money))
+    </div>
+    <div class="card chart-card chart-wide">
+        <h3>Stock movements in last 14 days</h3>
+        @Html.Raw(Charts.Columns(Model.DayLabels, Model.DaysIn, Model.DaysOut, "#16a34a", "#f97316", "Units in", "Units out"))
+    </div>
+</div>
+
+@section Scripts {
+<script>
+    const aiForm = document.getElementById('aiForm');
+    if (aiForm) aiForm.addEventListener('submit', function () {
+        const b = document.getElementById('aiBtn');
+        b.disabled = true;
+        b.textContent = 'Writing report...';
+    });
+</script>
+}

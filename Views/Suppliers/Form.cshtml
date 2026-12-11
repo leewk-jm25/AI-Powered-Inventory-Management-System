@@ -1,0 +1,52 @@
+@model Supplier
+@{
+    var action = ViewData["Action"] as string ?? "Create";
+    var isEdit = action == "Edit";
+}
+<div class="page-head">
+    <div>
+        <h1>@ViewData["Title"]</h1>
+        <p class="muted">@(isEdit ? "Update supplier's contact details." : "Add a new supplier.")</p>
+    </div>
+</div>
+
+<form method="post" action="@Url.Action(action, new { id = isEdit ? Model.SupplierId : (int?)null })" asp-antiforgery="true" class="card form-card" novalidate>
+    <div asp-validation-summary="ModelOnly" class="form-error"></div>
+    @if (isEdit) { <input type="hidden" asp-for="SupplierId" /> }
+    <div class="form-grid">
+        <div class="field span-2">
+            <label asp-for="Name">Supplier name</label>
+            <input asp-for="Name" autofocus />
+            <span asp-validation-for="Name" class="field-error"></span>
+        </div>
+        <div class="field">
+            <label asp-for="Email">Email</label>
+            <input asp-for="Email" type="email" />
+            <span asp-validation-for="Email" class="field-error"></span>
+        </div>
+        <div class="field">
+            <label asp-for="Phone">Phone</label>
+            <input asp-for="Phone" placeholder="Optional" />
+            <span asp-validation-for="Phone" class="field-error"></span>
+        </div>
+        <div class="field">
+            <label asp-for="Country">Country</label>
+            <input asp-for="Country" />
+            <span asp-validation-for="Country" class="field-error"></span>
+        </div>
+        <div class="field">
+            <label asp-for="LeadTime">Lead time (days)</label>
+            <input asp-for="LeadTime" type="number" min="0" max="365" />
+            <span asp-validation-for="LeadTime" class="field-error"></span>
+        </div>
+        <div class="field span-2">
+            <label asp-for="Address">Address</label>
+            <input asp-for="Address" placeholder="Optional" />
+            <span asp-validation-for="Address" class="field-error"></span>
+        </div>
+    </div>
+    <div class="form-actions">
+        <a class="btn btn-ghost" asp-action="Index">Cancel</a>
+        <button type="submit" class="btn btn-primary">@(isEdit ? "Save changes" : "Add supplier")</button>
+    </div>
+</form>

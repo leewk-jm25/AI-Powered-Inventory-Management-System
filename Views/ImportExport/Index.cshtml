@@ -1,0 +1,299 @@
+@model ImportExportVm
+@{
+    ViewData["Title"] = "Import / Export";
+    var isImport = Model.Mode == "import";
+    var noun = isImport ? "Import" : "Export";
+    var done = TempData["BatchDone"] as string;
+}
+<div class="page-head">
+    <div>
+        <h1>Import / Export</h1>
+        <p class="muted">Add items and update stock amount within one click</p>
+    </div>
+    <div class="segmented">
+        <a href="/ImportExport?mode=import" class="@(isImport ? "is-active" : "")">@Icons.Get("download") Import</a>
+        <a href="/ImportExport?mode=export" class="@(!isImport ? "is-active" : "")">@Icons.Get("upload") Export</a>
+    </div>
+</div>
+
+<partial name="_Notices" />
+
+<div class="io-grid">
+    <div class="card io-scan">
+        <div class="io-head @(isImport ? "io-in" : "io-in")">
+            <div>
+                <h2>Add an item</h2>
+                <p class="muted">Enter the barcode or SKU.</p>
+            </div>
+            <span class="io-badge">@Icons.Get("scan")</span>
+        </div>
+        <div class="io-body" autocomplete="off">
+            <div class="field">
+                <label for="code">Barcode or SKU</label>
+                <input id="code" class="mono" value="@Model.Code" placeholder="Scan or enter a code" autocomplete="off" autofocus />
+                <div id="lookup" class="lookup" aria-live="polite"></div>
+            </div>
+            <div class="field">
+                <label for="addQty">Quantity</label>
+                <input id="addQty" type="number" min="1" value="1" />
+            </div>
+            <button type="button" id="addBtn" class="btn btn-primary btn-block" disabled>@Icons.Get("plus") Add Item</button>
+        </div>
+    </div>
+
+    <form method="post" asp-action="Confirm" class="card io-list" id="batchForm">
+        <input type="hidden" name="mode" value="@Model.Mode" />
+        <div class="io-list-head">
+            <div>
+                <h2>@Icons.Get("clipboard") @noun list</h2>
+                <p class="muted">Review and edit item quantity.</p>
+            </div>
+            <span class="count-pill" id="countPill">0 items</span>
+        </div>
+        <div class="io-list-body">
+            <div class="io-empty" id="emptyState">
+                <span class="io-empty-icon">@Icons.Get("scan")</span>
+                <h3>List is empty</h3>
+                <p>Enter barcode or SKU, set the quantity, and click Add Item.<br /></p>
+            </div>
+            <div id="rows"></div>
+        </div>
+        <div class="io-list-foot">
+            <div class="batch-total"><span>Total</span><strong id="batchTotal">0 units</strong></div>
+            <button type="submit" id="confirmBtn" class="btn @(isImport ? "btn-primary" : "btn-primary") btn-block" disabled>@Icons.Get(isImport ? "download" : "upload") Confirm @noun</button>
+        </div>
+    </form>
+</div>
+
+<div id="status" class="notice notice-ok status" hidden role="status"></div>
+
+<div class="card table-card spaced">
+    <div class="card-head">
+        <h2>@Icons.Get("history") Recent Movements</h2>
+        <span class="muted-inline">@Model.RecordedCount movement</span>
+    </div>
+    @if (Model.Recent.Count == 0)
+    {
+        <p class="empty-note">Recent movements will appear here.</p>
+    }
+    else
+    {
+        <div class="table-scroll">
+            <table class="table">
+                <thead><tr><th>Date</th><th>Type</th><th>Items</th><th>Total</th></tr></thead>
+                <tbody>
+                @foreach (var m in Model.Recent)
+                {
+                    var lines = m.Lines.OrderBy(l => l.Item?.Name).ToList();
+                    var units = lines.Sum(l => l.Quantity);
+                    <tr>
+                        <td>@m.Date.ToString("MMM d, yyyy HH:mm")</td>
+                        <td><span class="tag @(m.Type == "in" ? "tag-ok" : "tag-low")">@(m.Type == "in" ? "In" : "Out")</span></td>
+                        <td>
+                            @foreach (var l in lines.Take(3))
+                            {
+                                <div class="mv-line">@(l.Item?.Name) <span class="tiny">@(l.Item?.Sku)</span> <span class="mv-qty">× @l.Quantity</span></div>
+                            }
+                            @if (lines.Count > 3)
+                            {
+                                <details class="mv-more">
+                                    <summary>+@(lines.Count - 3) more</summary>
+                                    @foreach (var l in lines.Skip(3))
+                                    {
+                                        <div class="mv-line">@(l.Item?.Name) <span class="tiny">@(l.Item?.Sku)</span> <span class="mv-qty">× @l.Quantity</span></div>
+                                    }
+                                </details>
+                            }
+                        </td>
+                        <td><strong>@(m.Type == "in" ? "+" : "-")@units unit</strong> <span class="tiny">(@lines.Count @(lines.Count == 1 ? "item" : "items"))</span></td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>
+
+<template id="tpl-trash">@Icons.Get("trash")</template>
+
+@section Scripts {
+<script>
+(function () {
+    const mode = '@Model.Mode';
+    const isImport = mode === 'import';
+    const key = 'batch-' + mode;
+    @if (done != null)
+    {
+        <text>try { sessionStorage.removeItem('batch-@done'); } catch (e) {}</text>
+    }
+
+    const codeEl = document.getElementById('code');
+    const qtyEl = document.getElementById('addQty');
+    const addBtn = document.getElementById('addBtn');
+    const info = document.getElementById('lookup');
+    const statusEl = document.getElementById('status');
+    const rowsEl = document.getElementById('rows');
+    const emptyEl = document.getElementById('emptyState');
+    const pill = document.getElementById('countPill');
+    const totalEl = document.getElementById('batchTotal');
+    const confirmBtn = document.getElementById('confirmBtn');
+    const trash = document.getElementById('tpl-trash').innerHTML;
+
+    let list = [];
+    let current = null;
+    let timer;
+
+    try { list = JSON.parse(sessionStorage.getItem(key) || '[]'); } catch (e) { list = []; }
+    if (!Array.isArray(list)) list = [];
+
+    function save() { try { sessionStorage.setItem(key, JSON.stringify(list)); } catch (e) {} }
+
+    function el(tag, cls, text) {
+        const n = document.createElement(tag);
+        if (cls) n.className = cls;
+        if (text !== undefined) n.textContent = text;
+        return n;
+    }
+
+    function showInfo(text, cls) { info.textContent = text; info.className = 'lookup ' + (cls || ''); }
+
+    function buildRow(it, idx) {
+        const row = el('div', 'batch-row');
+        row.appendChild(el('span', 'num', String(idx + 1)));
+        const main = el('div', 'row-main');
+
+        const title = el('div', 'row-title');
+        title.appendChild(el('strong', '', it.name));
+        const del = el('button', 'act act-delete');
+        del.type = 'button';
+        del.title = 'Remove ' + it.name;
+        del.innerHTML = trash;
+        del.addEventListener('click', function () {
+            list.splice(list.indexOf(it), 1);
+            save(); render(); codeEl.focus();
+        });
+        title.appendChild(del);
+        main.appendChild(title);
+
+        const meta = el('div', 'row-meta');
+        meta.appendChild(el('span', '', it.sku || ''));
+        if (it.barcode) meta.appendChild(el('span', 'mono', it.barcode));
+        meta.appendChild(el('span', '', it.stock + ' in stock'));
+        main.appendChild(meta);
+
+        const label = el('label', 'row-qty');
+        label.appendChild(el('span', '', 'Quantity'));
+        const input = el('input');
+        input.type = 'number';
+        input.name = 'quantities';
+        input.min = '1';
+        if (!isImport) input.max = String(it.stock);
+        input.value = String(it.qty);
+        input.addEventListener('input', function () { it.qty = input.value; save(); refresh(); });
+        label.appendChild(input);
+        main.appendChild(label);
+
+        const hid = el('input');
+        hid.type = 'hidden'; hid.name = 'itemIds'; hid.value = String(it.id);
+        main.appendChild(hid);
+
+        const warn = el('div', 'row-warn');
+        warn.hidden = true;
+        main.appendChild(warn);
+
+        row.appendChild(main);
+        row._it = it; row._warn = warn;
+        return row;
+    }
+
+    function render() {
+        rowsEl.textContent = '';
+        list.forEach(function (it, idx) { rowsEl.appendChild(buildRow(it, idx)); });
+        refresh();
+    }
+
+    // Update totals and warnings
+    function refresh() {
+        let units = 0, invalid = false;
+        Array.prototype.forEach.call(rowsEl.children, function (row) {
+            const it = row._it;
+            const q = parseInt(it.qty, 10);
+            let msg = '';
+            if (!(q > 0)) msg = 'Enter a quantity of 1 or more.';
+            else if (!isImport && q > it.stock) msg = 'Only ' + it.stock + ' in stock.';
+            row.classList.toggle('is-bad', msg !== '');
+            row._warn.textContent = msg;
+            row._warn.hidden = msg === '';
+            if (msg) invalid = true;
+            if (q > 0) units += q;
+        });
+        emptyEl.hidden = list.length > 0;
+        pill.textContent = list.length + (list.length === 1 ? ' item' : ' items');
+        totalEl.textContent = units + (units === 1 ? ' unit' : ' units');
+        confirmBtn.disabled = list.length === 0 || invalid;
+    }
+
+    async function check() {
+        const v = codeEl.value.trim();
+        current = null;
+        addBtn.disabled = true;
+        if (!v) { showInfo(''); return; }
+        try {
+            const r = await fetch('/ImportExport/Lookup?code=' + encodeURIComponent(v));
+            const d = await r.json();
+            if (v !== codeEl.value.trim()) return;
+            if (d.found) {
+                current = d;
+                showInfo(d.name + ' (' + d.sku + ') - ' + d.quantity + ' in stock', 'ok');
+                addBtn.disabled = false;
+            } else {
+                showInfo('No item matches this code.', 'bad');
+            }
+        } catch (e) {
+            showInfo('Could not check this code. Is the app still running?', 'bad');
+        }
+    }
+
+    function addCurrent() {
+        if (!current) return;
+        const q = Math.max(1, parseInt(qtyEl.value, 10) || 1);
+        const existing = list.find(function (x) { return x.id === current.id; });
+        if (existing) {
+            existing.qty = (parseInt(existing.qty, 10) || 0) + q;   // add the same item again increase its quantity
+            existing.stock = current.quantity;
+        } else {
+            list.push({ id: current.id, name: current.name, sku: current.sku, barcode: current.barcode || '', stock: current.quantity, qty: q });
+        }
+        save();
+        render();
+        statusEl.textContent = current.name + ' added to the ' + mode + ' list. Scan the next item or edit the list before confirming.';
+        statusEl.hidden = false;
+        codeEl.value = '';
+        qtyEl.value = '1';
+        current = null;
+        addBtn.disabled = true;
+        showInfo('');
+        codeEl.focus();
+    }
+
+    codeEl.addEventListener('input', function () { clearTimeout(timer); timer = setTimeout(check, 250); });
+    codeEl.addEventListener('keydown', async function (e) {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            clearTimeout(timer);
+            await check();
+            addCurrent();
+        }
+    });
+    qtyEl.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); addCurrent(); } });
+    addBtn.addEventListener('click', addCurrent);
+    document.querySelectorAll('.chip-code').forEach(function (b) {
+        b.addEventListener('click', function () { codeEl.value = b.dataset.code; check(); codeEl.focus(); });
+    });
+    document.getElementById('batchForm').addEventListener('submit', function () { confirmBtn.disabled = true; });
+
+    render();
+    if (codeEl.value) check();
+})();
+</script>
+}

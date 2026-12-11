@@ -1,0 +1,228 @@
+@model SettingsVm
+@{
+    ViewData["Title"] = "Settings";
+    var currencies = (string[])ViewBag.Currencies;
+    var multipliers = (double[])ViewBag.Multipliers;
+    var inv = System.Globalization.CultureInfo.InvariantCulture;
+    var sections = new[]
+    {
+        (Key: "profile", Title: "Profile", Sub: "Personal information", Icon: "user"),
+        (Key: "categories", Title: "Item Category", Sub: "Categories of inventory", Icon: "tag"),
+        (Key: "location", Title: "Location", Sub: "Warehouse address", Icon: "pin"),
+        (Key: "notifications", Title: "Notifications", Sub: "Alerts and updates", Icon: "bell"),
+        (Key: "staff", Title: "Warehouse Staff", Sub: "Staff account", Icon: "users"),
+        (Key: "security", Title: "Security", Sub: "Account password", Icon: "shield"),
+    };
+}
+<div class="page-head">
+    <div>
+        <h1>Settings</h1>
+        <p class="muted">Manage your account and preferences</p>
+    </div>
+</div>
+
+<partial name="_Notices" />
+
+<div class="settings-layout">
+    <nav class="card settings-nav" aria-label="Settings sections">
+        @foreach (var sec in sections)
+        {
+            <a href="/Settings?section=@sec.Key" class="settings-item @(Model.Section == sec.Key ? "is-active" : "")">
+                <span class="settings-ico">@Icons.Get(sec.Icon)</span>
+                <span class="settings-text"><strong>@sec.Title</strong><small>@sec.Sub</small></span>
+                @Icons.Get("chev")
+            </a>
+        }
+    </nav>
+
+    <div class="card settings-panel">
+    @switch (Model.Section)
+    {
+        case "inventory":
+            <div class="panel-head"><h2>Inventory</h2><p class="muted">Configure defaults used throughout inventory workflows.</p></div>
+            <form method="post" asp-action="SaveInventory">
+                <div class="panel-body">
+                    <div class="form-grid">
+                        <div class="field">
+                            <label for="currency">Currency</label>
+                            <select id="currency" name="currency">
+                                @foreach (var c in currencies)
+                                {
+                                    <option value="@c" selected="@(Model.S.Currency == c)">@c</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="field">
+                            <label for="lowStockMultiplier">Low-stock threshold multiplier</label>
+                            <select id="lowStockMultiplier" name="lowStockMultiplier">
+                                @foreach (var m in multipliers)
+                                {
+                                    <option value="@m.ToString(inv)" selected="@(Model.S.LowStockMultiplier == m)">@m.ToString("0.##", inv)× minimum</option>
+                                }
+                            </select>
+                            <small class="hint">An item is Low Stock when it falls below its minimum times this number.</small>
+                        </div>
+                    </div>
+                    <div class="switch-row">
+                        <div><strong>Generate SKUs automatically</strong><p class="muted">Create a structured SKU when adding a new inventory item.</p></div>
+                        <label class="switch"><input type="hidden" name="autoSku" value="false" /><input type="checkbox" name="autoSku" value="true" checked="@Model.S.AutoSku" /><span class="slider"></span></label>
+                    </div>
+                </div>
+                <div class="panel-foot"><button type="submit" class="btn btn-primary">Save changes</button></div>
+            </form>
+            break;
+
+        case "location":
+            <div class="panel-head"><h2>Location</h2><p class="muted">Set warehouse address</p></div>
+            <form method="post" asp-action="SaveLocation">
+                <div class="panel-body">
+                    <div class="field">
+                        <label for="sourceAddress">Delivery source address</label>
+                        <input id="sourceAddress" name="sourceAddress" value="@Model.S.SourceAddress" placeholder="Street, city, postcode" />
+                        <small class="hint">Every distribution ships from this address. It also appears as "Ship to" on purchase orders.</small>
+                    </div>
+                    <div class="form-grid">
+                        <div class="field"><label for="city">City</label><input id="city" name="city" value="@Model.S.City" /></div>
+                        <div class="field"><label for="country">Country</label><input id="country" name="country" value="@Model.S.Country" /></div>
+                    </div>
+                </div>
+                <div class="panel-foot"><button type="submit" class="btn btn-primary">Save changes</button></div>
+            </form>
+            break;
+
+        case "notifications":
+            <div class="panel-head"><h2>Notifications</h2><p class="muted">Get alerts and updates when stock level is insufficient</p></div>
+            <form method="post" asp-action="SaveNotifications">
+                <div class="panel-body">
+                    <div class="switch-row">
+                            <div><strong>Low stock email notifications</strong><p class="muted">Sent to @Model.Profile.Email when stock level is insufficient.</p></div>
+                            <label class="switch"><input type="checkbox" name="emailNotifications" value="true" checked="@Model.S.EmailNotifications" /><span class="slider"></span><input type="hidden" name="emailNotifications" value="false" /></label>
+                    </div>
+                    @if (!Model.SmtpConfigured)
+                    {
+                        <div class="notice notice-warn">Email sending isn't set up yet. Fill in the <code>Smtp</code> section of <code>appsettings.json</code> (Host, Port, User, Password, From) and restart the app.</div>
+                    }
+                </div>
+                <div class="panel-foot"><button type="submit" class="btn btn-primary">Save changes</button></div>
+            </form>
+            @if (Model.SmtpConfigured)
+            {
+                <form method="post" asp-action="TestEmail" class="panel-extra">
+                    <button type="submit" class="btn btn-ghost">@Icons.Get("mail") Send a test email to me</button>
+                </form>
+            }
+            break;
+
+        case "categories":
+            <div class="panel-head"><h2>Item Category</h2><p class="muted">Create, rename or delete categories of inventory</p></div>
+            <form method="post" asp-action="AddCategory" autocomplete="off">
+                <div class="panel-body">
+                    <h3 class="panel-sub">Add a category</h3>
+                    <div class="field narrow-field">
+                        <label for="categoryName">Category name</label>
+                        <input id="categoryName" name="name" maxlength="60" />
+                    </div>
+                </div>
+                <div class="panel-foot"><button type="submit" class="btn btn-primary">@Icons.Get("plus") Add category</button></div>
+            </form>
+
+            <div class="panel-body staff-list">
+                <h3 class="panel-sub">Categories (@Model.Categories.Count)</h3>
+                @foreach (var row in Model.Categories)
+                {
+                    <div class="staff-row">
+                        <span class="staff-avatar">@Icons.Get("tag")</span>
+                        <div class="staff-info">
+                            <strong>@row.Category.Name @if (row.IsDefault) { <span class="tag tag-info">Default</span> }</strong>
+                            <span class="tiny">@row.ItemCount @(row.ItemCount == 1 ? "item" : "items")@(row.IsDefault ? " · can't be renamed or deleted" : "")</span>
+                        </div>
+                        @if (!row.IsDefault)
+                        {
+                            <div class="staff-actions">
+                                <details class="staff-pw">
+                                    <summary class="btn btn-ghost btn-sm">Rename</summary>
+                                    <form method="post" asp-action="RenameCategory" asp-route-id="@row.Category.CategoryId" class="staff-pw-form" autocomplete="off">
+                                        <input name="name" value="@row.Category.Name" maxlength="60" aria-label="New name for @row.Category.Name" />
+                                        <button type="submit" class="btn btn-primary btn-sm">Save</button>
+                                    </form>
+                                </details>
+                                <form method="post" asp-action="DeleteCategory" asp-route-id="@row.Category.CategoryId" class="inline" data-name="@row.Category.Name" data-count="@row.ItemCount"
+                                      onsubmit="return confirm('Delete ' + this.dataset.name + '?' + (this.dataset.count !== '0' ? ' Its ' + this.dataset.count + ' item(s) will move to Uncategorized.' : ''));">
+                                    <button type="submit" class="btn btn-outline-red btn-sm">@Icons.Get("trash") Delete</button>
+                                </form>
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+            break;
+
+        case "staff":
+            <div class="panel-head"><h2>Warehouse Staff</h2><p class="muted">Create, edit or delete warehouse staff account</p></div>
+            <form method="post" asp-action="AddStaff" autocomplete="off">
+                <div class="panel-body">
+                    <h3 class="panel-sub">Register a new staff account</h3>
+                    <div class="form-grid">
+                        <div class="field span-2"><label for="staffName">Name</label><input id="staffName" name="name" /></div>
+                        <div class="field"><label for="staffEmail">Email address</label><input id="staffEmail" name="email" type="email" autocomplete="off" /></div>
+                        <div class="field"><label for="staffPassword">Login password</label><input id="staffPassword" name="password" type="password" autocomplete="new-password" /><small class="hint">At least 6 characters.</small></div>
+                    </div>
+                </div>
+                <div class="panel-foot"><button type="submit" class="btn btn-primary">@Icons.Get("plus") Add staff account</button></div>
+            </form>
+
+            <div class="panel-body staff-list">
+                <h3 class="panel-sub">Warehouse staff (@Model.Staff.Count)</h3>
+                @if (Model.Staff.Count == 0)
+                {
+                    <p class="hint">No staff accounts yet. Add one above.</p>
+                }
+                @foreach (var u in Model.Staff)
+                {
+                    <div class="staff-row">
+                        <span class="staff-avatar">@(u.Name.Length > 0 ? u.Name.Substring(0, 1).ToUpperInvariant() : "?")</span>
+                        <div class="staff-info"><strong>@u.Name</strong><span class="tiny">@u.Email</span></div>
+                        <div class="staff-actions">
+                            <details class="staff-pw">
+                                <summary class="btn btn-ghost btn-sm">Update password</summary>
+                                <form method="post" asp-action="ResetStaffPassword" asp-route-id="@u.UserId" class="staff-pw-form" autocomplete="off">
+                                    <input name="newPassword" type="password" placeholder="New password" aria-label="New password for @u.Name" autocomplete="new-password" />
+                                    <button type="submit" class="btn btn-primary btn-sm">Save</button>
+                                </form>
+                            </details>
+                            <form method="post" asp-action="DeleteStaff" asp-route-id="@u.UserId" class="inline" data-name="@u.Name"
+                                  onsubmit="return confirm('Delete ' + this.dataset.name + '? They will no longer be able to sign in.');">
+                                <button type="submit" class="btn btn-outline-red btn-sm">@Icons.Get("trash") Delete</button>
+                            </form>
+                        </div>
+                    </div>
+                }
+            </div>
+            break;
+
+        case "security":
+            <div class="panel-head"><h2>Security</h2><p class="muted">Change account password</p></div>
+            <form method="post" asp-action="ChangePassword">
+                <div class="panel-body narrow">
+                    <div class="field"><label for="current">Current password</label><input id="current" name="current" type="password" autocomplete="current-password" /></div>
+                    <div class="field"><label for="newPassword">New password</label><input id="newPassword" name="newPassword" type="password" autocomplete="new-password" /></div>
+                    <div class="field"><label for="confirm">Confirm new password</label><input id="confirm" name="confirm" type="password" autocomplete="new-password" /></div>
+                </div>
+                <div class="panel-foot"><button type="submit" class="btn btn-primary">Change password</button></div>
+            </form>
+            break;
+
+        default:
+            <div class="panel-head"><h2>Profile</h2><p class="muted">Edit personal information</p></div>
+            <form method="post" asp-action="SaveProfile">
+                <div class="panel-body narrow">
+                    <div class="field"><label for="name">Name</label><input id="name" name="name" value="@Model.Profile.Name" /></div>
+                    <div class="field"><label for="email">Email</label><input id="email" name="email" type="email" value="@Model.Profile.Email" /></div>
+                    <p class="muted">Role: @Model.Profile.Role</p>
+                </div>
+                <div class="panel-foot"><button type="submit" class="btn btn-primary">Save changes</button></div>
+            </form>
+            break;
+    }
+    </div>
+</div>

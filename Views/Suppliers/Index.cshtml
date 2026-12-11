@@ -1,0 +1,71 @@
+@model SuppliersIndexVm
+@{
+    ViewData["Title"] = "Suppliers";
+}
+<div class="page-head">
+    <div>
+        <h1>Suppliers</h1>
+        <p class="muted">Manage supplier information</p>
+    </div>
+    <a class="btn btn-primary" asp-action="Create">@Icons.Get("plus") Add supplier</a>
+</div>
+
+<partial name="_Notices" />
+
+<div class="stats stats-3">
+    <div class="card stat"><span>Total suppliers</span><strong>@Model.Total</strong></div>
+    <div class="card stat"><span>Sourcing countries</span><strong>@Model.CountryCount</strong></div>
+    <div class="card stat"><span>Average lead time</span><strong>@Model.AvgLeadTime.ToString("0.#") days</strong></div>
+</div>
+
+<form method="get" class="card filters">
+    <div class="search">
+        @Icons.Get("search")
+        <input type="search" name="q" value="@Model.Q" placeholder="Search supplier, email, phone or address" />
+    </div>
+    <select name="country" onchange="this.form.submit()" aria-label="Country">
+        <option value="">All countries</option>
+        @foreach (var c in Model.Countries)
+        {
+            <option value="@c" selected="@(Model.Country == c)">@c</option>
+        }
+    </select>
+    @if (!string.IsNullOrWhiteSpace(Model.Q) || !string.IsNullOrWhiteSpace(Model.Country))
+    {
+        <a class="btn btn-ghost" asp-action="Index">Clear filters</a>
+    }
+</form>
+
+@if (Model.Items.Count == 0)
+{
+    <div class="card empty-card"><p>@(Model.Total == 0 ? "No suppliers yet. Add your first supplier." : "No suppliers match. Clear the filters to see everyone.")</p></div>
+}
+<div class="supplier-grid">
+@foreach (var s in Model.Items)
+{
+    var count = Model.ItemCounts.TryGetValue(s.SupplierId, out var n) ? n : 0;
+    <div class="card supplier">
+        <div class="supplier-head">
+            <span class="supplier-icon">@Icons.Get("building")</span>
+            <div class="supplier-name">
+                <strong>@s.Name</strong>
+                <span class="tiny">@count @(count == 1 ? "item" : "items") supplied · @s.LeadTime day lead time</span>
+            </div>
+            <div class="row-actions">
+                <a class="act act-edit" asp-action="Edit" asp-route-id="@s.SupplierId" title="Edit @s.Name">@Icons.Get("edit")</a>
+                <form method="post" asp-action="Delete" asp-route-id="@s.SupplierId" class="inline" data-name="@s.Name"
+                      onsubmit="return confirm('Delete ' + this.dataset.name + '? This cannot be undone.');">
+                    <button type="submit" class="act act-delete" title="Delete @s.Name">@Icons.Get("trash")</button>
+                </form>
+            </div>
+        </div>
+        <dl class="supplier-details">
+            <div><dt>@Icons.Get("pin")</dt><dd>@s.Country</dd></div>
+            <div><dt>@Icons.Get("mail")</dt><dd>@s.Email</dd></div>
+            <div><dt>@Icons.Get("phone")</dt><dd>@(string.IsNullOrWhiteSpace(s.Phone) ? "No phone" : s.Phone)</dd></div>
+            <div><dt>@Icons.Get("building")</dt><dd>@(string.IsNullOrWhiteSpace(s.Address) ? "No address" : s.Address)</dd></div>
+        </dl>
+        <a class="supplier-link" href="/PurchaseOrders?supplierId=@s.SupplierId">Create purchase order</a>
+    </div>
+}
+</div>

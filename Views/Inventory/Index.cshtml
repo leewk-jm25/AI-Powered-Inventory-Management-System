@@ -1,0 +1,149 @@
+@model InventoryIndexViewModel
+@{
+    ViewData["Title"] = "Inventory";
+    var cur = Model.Currency;
+}
+<div class="page-head">
+    <div>
+        <h1>Inventory</h1>
+        <p class="muted">Manage inventory items and stock levels</p>
+    </div>
+    <a class="btn btn-primary" asp-action="Create">@Icons.Get("plus") Add Item</a>
+</div>
+
+@if (TempData["Message"] is string msg)
+{
+    <div class="notice notice-ok">@msg</div>
+}
+@if (TempData["Error"] is string err)
+{
+    <div class="notice notice-error">@err</div>
+}
+
+<form method="get" class="card filters">
+    <div class="search">
+        @Icons.Get("search")
+        <input type="search" id="searchBox" name="q" value="@Model.Q" placeholder="Search name, SKU, barcode..." />
+    </div>
+    <input type="hidden" id="aiField" name="ai" value="@(Model.Ai ? "true" : "false")" />
+    <button type="button" id="aiToggle" class="btn btn-ai" aria-pressed="false" @(Model.AiAvailable ? "" : "disabled")
+            title="@(Model.AiAvailable ? "Search in plain English" : "Add your Gemini API key to appsettings.json to use AI Mode")">
+        @Icons.Get("sparkle") AI Mode
+    </button>
+    <select name="categoryId" onchange="this.form.submit()" aria-label="Category">
+        <option value="">All Categories</option>
+        @foreach (var c in Model.Categories)
+        {
+            <option value="@c.CategoryId" selected="@(Model.CategoryId == c.CategoryId)">@c.Name</option>
+        }
+    </select>
+    @if (!string.IsNullOrWhiteSpace(Model.Q) || Model.CategoryId.HasValue)
+    {
+        <a class="btn btn-ghost" asp-action="Index">Clear filters</a>
+    }
+</form>
+
+@if (Model.AiError != null)
+{
+    <div class="notice notice-warn">AI search couldn't run: @Model.AiError Showing normal keyword results instead.</div>
+}
+@if (Model.AiSql != null)
+{
+    <div class="card ai-result">
+        <div class="eyebrow">@Icons.Get("sparkle") AI SEARCH</div>
+        <p><strong>@Model.AiExplanation</strong> Found @Model.Items.Count @(Model.Items.Count == 1 ? "item" : "items").</p>
+        <details>
+            <summary>Show the SQL that was run</summary>
+            <pre class="sql">@Model.AiSql</pre>
+            <p class="hint">Checked against an allowlist and run on a read-only connection. Product size and colour are matched against item names, because there are no separate size or colour fields.</p>
+        </details>
+    </div>
+}
+
+<div class="card table-card">
+    <div class="table-scroll">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Item</th><th>SKU</th><th>Category</th><th>Origin</th>
+                    <th>Stock</th><th>Status</th><th>Price</th><th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+            @if (Model.Items.Count == 0)
+            {
+                <tr><td colspan="8" class="empty">No items match. Add an item or clear the filters.</td></tr>
+            }
+            @foreach (var i in Model.Items)
+            {
+                var level = StockStatus.Of(i, Model.Multiplier);
+                var tagClass = level == StockLevel.InStock ? "tag-ok" : level == StockLevel.Low ? "tag-low" : "tag-critical";
+                var tagLabel = level == StockLevel.InStock ? "In Stock" : level == StockLevel.Low ? "Low Stock" : "Critical";
+                <tr>
+                    <td class="cell-name">@i.Name</td>
+                    <td>
+                        <div>@i.Sku</div>
+                        @if (!string.IsNullOrEmpty(i.Barcode)) { <div class="tiny mono">@i.Barcode</div> }
+                    </td>
+                    <td>@(i.Category?.Name)</td>
+                    <td>@(i.Supplier?.Country)</td>
+                    <td>
+                        <div class="stock-qty">@i.Quantity
+                            @if (level != StockLevel.InStock) { <span class="warn">@Icons.Get("warning")</span> }
+                        </div>
+                        <div class="tiny">Min: @i.MinQuantity</div>
+                    </td>
+                    <td>
+                        <span class="tag @tagClass">@tagLabel</span>
+                    </td>
+                    <td>@Money.Format(i.Price, cur)</td>
+                    <td>
+                        <div class="row-actions">
+                            <a class="act act-edit" asp-action="Edit" asp-route-id="@i.ItemsId" title="Edit @i.Name">@Icons.Get("edit")</a>
+                            <a class="act act-export" href="/ImportExport?mode=export&amp;code=@Uri.EscapeDataString(i.Sku ?? "")" title="Export stock of @i.Name">@Icons.Get("upload")</a>
+                            <a class="act act-import" href="/ImportExport?mode=import&amp;code=@Uri.EscapeDataString(i.Sku ?? "")" title="Import stock of @i.Name">@Icons.Get("download")</a>
+                                @{
+                                    var moves = Model.MovementCounts.TryGetValue(i.ItemsId, out var mc) ? mc : 0;
+                                }
+                                <form method="post" asp-action="Delete" asp-route-id="@i.ItemsId" class="inline" data-name="@i.Name" data-moves="@moves"
+                                      onsubmit="return confirm(this.dataset.moves === '0' ? 'Delete ' + this.dataset.name + '? This cannot be undone.' : 'Delete ' + this.dataset.name + '? This cannot be undone.');">
+                                    @if (moves > 0)
+                                    {
+                                        <input type="hidden" name="deleteMovements" value="true" />
+                                    }
+                                    <button type="submit" class="act act-delete" title="Delete @i.Name">@Icons.Get("trash")</button>
+                                </form>
+                        </div>
+                    </td>
+                </tr>
+            }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+@section Scripts {
+<script>
+    const aiBtn = document.getElementById('aiToggle');
+    const aiField = document.getElementById('aiField');
+    const box = document.getElementById('searchBox');
+    const normal = 'Search name, SKU, barcode...';
+    const ask = 'Ask in plain English, e.g. laptops under 3000 from United States';
+    function sync() {
+        const on = aiField.value === 'true' && !aiBtn.disabled;
+        aiBtn.classList.toggle('is-on', on);
+        aiBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+        box.placeholder = on ? ask : normal;
+        if (!on) aiField.value = 'false';
+    }
+    aiBtn.addEventListener('click', function () {
+        aiField.value = aiField.value === 'true' ? 'false' : 'true';
+        sync();
+        box.focus();
+    });
+    box.form.addEventListener('submit', function () {
+        if (aiField.value === 'true' && box.value.trim()) aiBtn.textContent = 'Thinking...';
+    });
+    sync();
+</script>
+}

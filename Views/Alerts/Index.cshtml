@@ -1,0 +1,57 @@
+@model AlertsVm
+@{
+    ViewData["Title"] = "Alerts";
+    int total = Model.Critical.Count + Model.Low.Count;
+    async Task Card(InventoryItem i, bool critical)
+    {
+        var pct = StockStatus.Percent(i);
+        <div class="alert-card @(critical ? "alert-critical" : "alert-low")">
+            <div class="alert-top">
+                <span class="alert-icon">@Icons.Get(critical ? "warning" : "warning")</span>
+                <strong>@i.Name</strong>
+                <span class="pill-tag @(critical ? "pill-tag-red" : "pill-tag-amber")">@(critical ? "CRITICAL" : "LOW STOCK")</span>
+                <span class="alert-actions">
+                    <a class="btn @(critical ? "btn-red" : "btn-amber")" asp-controller="Inventory" asp-action="Edit" asp-route-id="@i.ItemsId">Manage Item</a>
+                </span>
+            </div>
+            <div class="alert-facts">
+                <span>Current Stock: <b>@i.Quantity</b></span>
+                <span>Min Required: <b>@i.MinQuantity</b></span>
+                <span>Supplier: <b>@(i.Supplier?.Name)</b></span>
+            </div>
+            <div class="alert-level"><span>Stock Level</span><span>@pct%</span></div>
+            <div class="bar"><div class="bar-fill @(critical ? "bar-red" : "bar-amber")" style="width:@pct%"></div></div>
+            <div class="alert-foot">
+                <span>@(critical ? "Immediate restocking required" : "Consider restocking soon")</span>
+                <a href="/PurchaseOrders?supplierId=@i.SupplierId">Create purchase order</a>
+            </div>
+        </div>
+    }
+}
+<div class="page-head">
+    <div>
+        <h1>Stock Alerts</h1>
+        <p class="muted">Monitor low stock items and critical inventory levels</p>
+    </div>
+</div>
+
+<div class="stats stats-3">
+    <div class="card stat"><span>Total Alerts</span><strong>@total</strong></div>
+    <div class="card stat stat-red"><span>Critical Alerts</span><strong>@Model.Critical.Count</strong></div>
+    <div class="card stat stat-amber"><span>Low Stock Warnings</span><strong>@Model.Low.Count</strong></div>
+</div>
+
+@if (total == 0)
+{
+    <div class="card empty-card"><p>All stock levels are healthy. Nothing needs restocking.</p></div>
+}
+@if (Model.Critical.Count > 0)
+{
+    <h2 class="section-title text-red">@Icons.Get("warning") Critical Alerts (@Model.Critical.Count)</h2>
+    foreach (var i in Model.Critical) { await Card(i, true); }
+}
+@if (Model.Low.Count > 0)
+{
+    <h2 class="section-title text-amber-dark">@Icons.Get("warning") Low Stock Warnings (@Model.Low.Count)</h2>
+    foreach (var i in Model.Low) { await Card(i, false); }
+}
